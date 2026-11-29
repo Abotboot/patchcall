@@ -109,12 +109,20 @@ func TestRunRetriesAnAlertThatDidntGoOut(t *testing.T) {
 }
 
 func TestRunRetriesSoonWhenItCantListWhatsRunning(t *testing.T) {
-	checker, err := New(Options{Interval: 6 * time.Hour, StateFile: filepath.Join(t.TempDir(), "s.json"),
+	file := filepath.Join(t.TempDir(), "s.json")
+	state := State{Feed: []FeedItem{{App: "saved", Version: "1.0"}}}
+	if err := state.save(file); err != nil {
+		t.Fatal(err)
+	}
+	checker, err := New(Options{Interval: 6 * time.Hour, StateFile: file,
 		DockerURL: "tcp://127.0.0.1:1", Client: http.DefaultClient})
 	if err != nil {
 		t.Fatal(err)
 	}
 	report := checker.Run(context.Background(), false)
+	if len(report.Feed) != 1 || report.Feed[0].App != "saved" {
+		t.Fatalf("feed = %+v", report.Feed)
+	}
 	if len(report.Problems) == 0 || time.Until(report.Next) > 2*time.Minute {
 		t.Errorf("next check in %s, want about a minute", time.Until(report.Next).Round(time.Second))
 	}

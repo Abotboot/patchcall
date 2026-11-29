@@ -1,6 +1,8 @@
 package web
 
 import (
+	"bytes"
+	"encoding/xml"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,7 +97,7 @@ func TestHandlerServesThePageAndItsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]string{"/": "First check is running", "/style.css": "--surface",
-		"/favicon-affected.svg": "#ff7f6b", "/feed.xml": "<rss", "/api/status": `"apps"`, "/healthz": "ok"} {
+		"/favicon-affected.svg": "#ff7f6b", "/feed.xml": "<link>http://localhost:7282/</link>", "/api/status": `"apps"`, "/healthz": "ok"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		req.Host = "localhost:7282"
 		res := httptest.NewRecorder()
@@ -103,5 +105,42 @@ func TestHandlerServesThePageAndItsFiles(t *testing.T) {
 		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), want) {
 			t.Errorf("%s: %d, body missing %q", path, res.Code, want)
 		}
+	}
+}
+
+func TestFeedGUIDIncludesTheAffectedVersion(t *testing.T) {
+	var buf bytes.Buffer
+	items := []check.FeedItem{
+		{App: "example", Version: "1.0", Hit: match.Hit{Advisory: match.Advisory{ID: "GHSA-example"}}},
+		{App: "example", Version: "1.1", Hit: match.Hit{Advisory: match.Advisory{ID: "GHSA-example"}}},
+	}
+	if err := writeFeed(&buf, items, "https://example.org"); err != nil {
+		t.Fatal(err)
+	}
+	var rss struct {
+		GUIDs []string `xml:"channel>item>guid"`
+	}
+	if err := xml.Unmarshal(buf.Bytes(), &rss); err != nil {
+		t.Fatal(err)
+	}
+	if len(rss.GUIDs) != 2 || rss.GUIDs[0] == rss.GUIDs[1] {
+		t.Fatalf("guids = %v", rss.GUIDs)
+	}
+}
+
+func TestFeedLinksToThePublicURL(t *testing.T) {
+	checker, err := check.New(check.Options{Inventory: "unused.yaml", StateFile: t.TempDir() + "/state.json", PublicURL: "https://public.example/patchcall/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := (&Server{Checker: checker}).Handler()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://localhost/feed.xml", nil)
+	res := httptest.NewRecorder()
+	handler.ServeHTTP(res, req)
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<link>https://public.example/patchcall/</link>") {
+		t.Fatalf("feed = %d %s", res.Code, res.Body.String())
 	}
 }

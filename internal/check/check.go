@@ -68,6 +68,8 @@ func New(opts Options) (*Checker, error) {
 	return c, nil
 }
 
+func (c *Checker) PublicURL() string { return c.opts.PublicURL }
+
 func (c *Checker) Notifier() *notify.Notifier { return c.notifier }
 
 // Report is the latest finished run, or an empty one while the first is still going
@@ -112,6 +114,7 @@ func (c *Checker) Run(ctx context.Context, alert bool) Report {
 	workloads, err := c.workloads(ctx)
 	if err != nil {
 		problem("Couldn't list what's running, trying again in a minute", err)
+		report.Feed = c.state.Feed
 		report.Next = time.Now().Add(min(time.Minute, c.opts.Interval))
 		return report
 	}

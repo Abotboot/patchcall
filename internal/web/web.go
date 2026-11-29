@@ -3,6 +3,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"encoding/json"
 	"encoding/xml"
@@ -190,7 +191,7 @@ func (s *Server) Handler() (http.Handler, error) {
 	})
 	mux.HandleFunc("GET /feed.xml", func(w http.ResponseWriter, r *http.Request) {
 		s.render(w, "application/rss+xml; charset=utf-8", func(buf *bytes.Buffer) error {
-			return writeFeed(buf, s.Checker.Report().Feed, "http://"+r.Host+"/")
+			return writeFeed(buf, s.Checker.Report().Feed, cmp.Or(s.Checker.PublicURL(), "http://"+r.Host+"/"))
 		})
 	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +299,7 @@ func writeFeed(buf *bytes.Buffer, items []check.FeedItem, link string) error {
 		feed.Items = append(feed.Items, item{
 			Title:   fmt.Sprintf("%s %s: %s (%s)", it.App, it.Version, it.Hit.ID, it.Hit.Severity),
 			Link:    it.Hit.URL,
-			GUID:    guid{Value: it.App + " " + it.Hit.ID},
+			GUID:    guid{Value: it.App + " " + it.Version + " " + it.Hit.ID},
 			PubDate: it.Seen.Format(time.RFC1123Z),
 			Desc:    fmt.Sprintf("%s. Fixed in %s.", it.Hit.Summary, it.Hit.Fix),
 		})
