@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version-file: go.mod
+          go-version: stable
           cache: false
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4
       - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
@@ -45,12 +45,18 @@ jobs:
             echo "::error::$TAG is already published, and releases here can't be changed once they are"
             exit 1
           fi
-          [ "$draft" = "true" ] || gh release create "$TAG" \
-            --draft \
-            --title "$TAG" \
-            --generate-notes \
-            --verify-tag \
-            --repo "$GITHUB_REPOSITORY"
+          if [ -z "$draft" ]; then
+            since=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+            since=${since:-$(gh api "repos/$GITHUB_REPOSITORY/tags" --paginate --jq '.[].name' | sort -V | head -n1)}
+            [ "$since" = "$TAG" ] && since=
+            gh release create "$TAG" \
+              --draft \
+              --title "$TAG" \
+              --generate-notes \
+              --verify-tag \
+              --repo "$GITHUB_REPOSITORY" \
+              ${since:+--notes-start-tag "$since"}
+          fi
       - name: Build and attach the binaries
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7
         with:
