@@ -6,6 +6,8 @@ on:
     paths-ignore:
       - '**.md'
       - '.github/**'
+      - 'docker/**'
+      - 'scripts/**'
   workflow_dispatch:
     inputs:
       bump:
