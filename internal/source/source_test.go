@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -89,13 +90,15 @@ func TestVersionFromDigestMatchesWithHeadRequestsOnly(t *testing.T) {
 		switch {
 		case r.URL.Path == "/token":
 			w.Write([]byte(`{"token":"anon"}`))
+		case !strings.HasPrefix(r.URL.Path, "/v2/app/thing/"):
+			http.NotFound(w, r)
 		case r.Header.Get("Authorization") != "Bearer anon":
 			w.Header().Set("WWW-Authenticate", `Bearer realm="https://`+r.Host+`/token",service="test",scope="repository:app/thing:pull"`)
 			w.WriteHeader(http.StatusUnauthorized)
-		case strings.HasSuffix(r.URL.Path, "/tags/list"):
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/app/thing/tags/list":
 			gets++
 			w.Write([]byte(`{"tags":["latest","1.9.0","2.0.0","2.1.0","nightly"]}`))
-		case r.Method == http.MethodHead:
+		case r.Method == http.MethodHead && strings.HasPrefix(r.URL.Path, "/v2/app/thing/manifests/"):
 			digest := "sha256:old"
 			if strings.HasSuffix(r.URL.Path, "/2.0.0") {
 				digest = "sha256:running"
@@ -115,6 +118,46 @@ func TestVersionFromDigestMatchesWithHeadRequestsOnly(t *testing.T) {
 	}
 	if gets != 1 {
 		t.Errorf("%d GETs, want just the tag list", gets)
+	}
+}
+
+func TestResolveRetriesUnmatchedDigestsAndCachesTheMatch(t *testing.T) {
+	var gets atomic.Int32
+	registry := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v2/app/thing/tags/list":
+			if gets.Add(1) == 1 {
+				w.Write([]byte(`{"tags":["latest"]}`))
+			} else {
+				w.Write([]byte(`{"tags":["latest","2.5.12"]}`))
+			}
+		case r.Method == http.MethodHead && r.URL.Path == "/v2/app/thing/manifests/2.5.12":
+			w.Header().Set("Docker-Content-Digest", "sha256:running")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer registry.Close()
+	host := strings.TrimPrefix(registry.URL, "https://")
+	r := resolver(t)
+	r.Registry = &Registry{Client: registry.Client()}
+	key := host + "/app/thing@sha256:running"
+	r.Digests[key] = "" // Previous versions wrote cached misses to disk.
+	w := Workload{Repo: "app/thing", Image: host + "/app/thing:latest", Digests: []string{key}}
+	ctx := context.Background()
+	if got := r.Resolve(ctx, w); got.Version != "" || strings.Contains(got.Problem, "lookup failed") {
+		t.Fatalf("first lookup = %+v, want no matching version", got)
+	}
+	if _, known := r.Digests[key]; known {
+		t.Fatal("an unmatched digest was left in the cache")
+	}
+	for i := 0; i < 2; i++ {
+		if got := r.Resolve(ctx, w); got.Version != "2.5.12" || got.VersionFrom != "digest" {
+			t.Fatalf("lookup after the tag appeared = %+v, want 2.5.12 from digest", got)
+		}
+	}
+	if got := gets.Load(); got != 2 {
+		t.Errorf("%d tag list calls, want one miss and one match", got)
 	}
 }
 

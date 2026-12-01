@@ -105,7 +105,7 @@ func (r *Registry) tags(ctx context.Context, ref Ref) ([]string, error) {
 func (r *Registry) do(ctx context.Context, method string, ref Ref, path string) (*http.Response, error) {
 	key := ref.api() + "/" + ref.Path
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, method, "https://"+key+path, nil)
+		req, err := http.NewRequestWithContext(ctx, method, "https://"+ref.api()+"/v2/"+ref.Path+path, nil)
 		if err != nil {
 			return nil, err
 		}

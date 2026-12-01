@@ -113,16 +113,18 @@ func (r *Resolver) version(ctx context.Context, w Workload, ref Ref, app App) (s
 		return "", ""
 	}
 	key := ref.Name() + "@" + digest
-	tag, known := r.Digests[key]
-	if !known {
+	tag := r.Digests[key]
+	if tag == "" {
+		// A version tag can appear later. Discard misses saved by older versions, too.
+		delete(r.Digests, key)
 		var err error
 		if tag, err = r.Registry.VersionFromDigest(ctx, ref, w.Digests); err != nil {
 			return "", "registry lookup failed: " + err.Error()
 		}
+		if tag == "" {
+			return "", ""
+		}
 		r.Digests[key] = tag
-	}
-	if tag == "" {
-		return "", ""
 	}
 	return match.Clean(lsSuffix.ReplaceAllString(tag, "")), "digest"
 }
